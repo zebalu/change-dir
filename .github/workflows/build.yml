@@ -151,9 +151,17 @@ jobs:
         run: |
           cd jchdir-native-jni/src/main/resources/natives
           for d in native-*; do
-            mv "$d" "${d#native-}"
+            target="${d#native-}"
+            rm -rf "$target"
+            mv "$d" "$target"
           done
           ls -laR
+
+      - name: Upload combined natives bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-natives
+          path: jchdir-native-jni/src/main/resources/natives
 
       - name: Build with Gradle
         run: |

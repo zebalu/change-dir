@@ -96,6 +96,7 @@ public final class ChangeDir {
                 if(found == null) {
                     found = findDefultDirectoryField(pathObject.getClass().getSuperclass(), 2);
                     asByteArray = true;
+                    enableUnixResolveAgainstDefaultDirectory(found.getDeclaringClass(), pathObject);
                 } else {
                     asByteArray = false;
                 }
@@ -160,6 +161,16 @@ public final class ChangeDir {
             return File.class.getDeclaredField("FS");
         } catch (NoSuchFieldException e) {
             return File.class.getDeclaredField("fs");
+        }
+    }
+
+    private static void enableUnixResolveAgainstDefaultDirectory(Class<?> unixFsClass, Object pathObject) {
+        try {
+            Field needResolveField = unixFsClass.getDeclaredField("needToResolveAgainstDefaultDirectory");
+            needResolveField.setAccessible(true);
+            needResolveField.setBoolean(pathObject, true);
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            LOG.log(Level.DEBUG, "Could not set needToResolveAgainstDefaultDirectory on " + unixFsClass.getName(), e);
         }
     }
 
