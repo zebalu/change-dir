@@ -32,7 +32,7 @@ subprojects { subProject ->
     subProject.plugins.apply('signing')
     subProject.plugins.apply('org.jreleaser')
     subProject.group = "io.github.zebalu"
-    subProject.version = '1.0.0'
+    subProject.version = '1.1.0'
 
     subProject.publishing {
         publications {
@@ -95,9 +95,12 @@ subprojects { subProject ->
             active = 'ALWAYS'
             armored = true
             passphrase = subProject.properties.get("doGpg")
-            //publicKey = 'ed25519'
-            publicKey = new File(new File(System.getProperty("user.home")),".gnupg/secret/public.pgp").text
-            secretKey = new File(new File(System.getProperty("user.home")),".gnupg/secret/private.pgp").text
+            def publicKeyFile = new File(new File(System.getProperty("user.home")), ".gnupg/secret/public.pgp")
+            def secretKeyFile = new File(new File(System.getProperty("user.home")), ".gnupg/secret/private.pgp")
+            if (publicKeyFile.exists() && secretKeyFile.exists()) {
+                publicKey = publicKeyFile.text
+                secretKey = secretKeyFile.text
+            }
 
         }
         checksum {

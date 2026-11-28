@@ -17,15 +17,16 @@ limitations under the License.
 package io.github.zebalu.badidea.chdir.native_impl.jna;
 
 import com.sun.jna.Library;
+import com.sun.jna.WString;
 
 /**
- * Mapping for <code>msvcrt</code>'s <code>_chdir</code> method.
+ * Mapping for <code>msvcrt</code>'s <code>_wchdir</code> method.
  */
 public interface MsvcrtChDir extends Library {
     /**
-     * Call's <code>msvcrt</code>'s <code>_chdir</code> method
-     * @param path the new path
+     * Calls <code>msvcrt</code>'s <code>_wchdir</code> method.
+     * @param path the new path as a wide (UTF-16) string
      * @return 0 on success
      */
-    int _chdir(String path);
+    int _wchdir(WString path);
 }

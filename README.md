@@ -1,23 +1,27 @@
-This is a simple library to change working directory.
+# jchdir
+
+A simple Java library to change the current working directory (`user.dir`, `java.io.File`, `java.nio.file.Path`, and optionally the underlying OS process working directory).
 
 ## How to use
-Add the dependency in maven:
+
+Add the dependency in Maven:
 ```xml
 <dependency>
     <groupId>io.github.zebalu</groupId>
     <artifactId>jchdir</artifactId>
-    <version>0.0.2-RELEASE</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
-or in gradle:
+or in Gradle:
 ```groovy
-implementation 'io.github.zebalu:jchdir:0.0.2-RELEASE'
+implementation 'io.github.zebalu:jchdir:1.1.0'
 ```
 
-Then you can:
+Then you can call:
 ```java
 import io.github.zebalu.badidea.chdir.ChangeDir;
+
 public class Example {
     public static void main(String[] args) {
         ChangeDir instance = ChangeDir.getInstance();
@@ -26,34 +30,47 @@ public class Example {
 }
 ```
 
-What is the effect? A simple relative file / path created
-__after__ the directory change will have a different root directory.
+### Required JVM arguments
 
-But you need to add:
+Any relative `File` / `Path` created **after** calling `changeDir(...)` will resolve against the new working directory. Because this relies on reflection into `java.base`, you must pass:
+
+When used as a JPMS module:
 ```shell
 --add-opens java.base/java.io=change.dir.jchdir.main --add-opens java.base/sun.nio.fs=change.dir.jchdir.main
 ```
 
-as JVM commands (if used as module), or
-
+When used on the classpath:
 ```shell
 --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/sun.nio.fs=ALL-UNNAMED
 ```
 
-if used on the class-path. (Because it heavily uses reflection.)
+### Changing the OS-level process directory (native implementations)
 
-But will JVM change dir? No. For that you need a native implementation as well.
+By itself, `jchdir` only updates Java's view of the working directory. To also change the underlying OS process working directory (e.g., for child processes or relative native library loading), add **one** of the native implementation modules to your dependencies — `ServiceLoader` will automatically pick the highest-preference implementation available:
 
-Just add `jchdir-native-ffm` _or_ `jchdir-native-jna` _or_ `jchdir-native-jni` to your dependencies,
-and native change dir will be executed as well.
+| Artifact | Mechanism | Min Java | Preference | Notes |
+| --- | --- | --- | --- | --- |
+| `io.github.zebalu:jchdir-native-ffm:1.1.0` | Foreign Function & Memory API | Java 22 | `22` | Recommended on Java 22+ (add `--enable-native-access=change.dir.jchdir.native_impl.ffm` or `ALL-UNNAMED`) |
+| `io.github.zebalu:jchdir-native-jna:1.1.0` | JNA | Java 11 | `4` | No bundled native binaries needed |
+| `io.github.zebalu:jchdir-native-jni:1.1.0` | JNI | Java 11 | `1` | Bundles native libs for Windows, Linux (glibc/musl), and macOS (`x86_64` & `aarch64`) |
 
-Do you need these extra libs? Only if you also care about the underlying JVM changing dir.
-Why would you do that? Because you might also want to effect what native libraries are loaded.
-(It is a bad practice to load libraries with relative path, but it is a possibility.)
+Windows Unicode paths are supported across all three native implementations via `_wchdir`.
+
+## Building from source
+
+- **Java modules** (requires JDK 21 to run Gradle; JDK 11 & 22 toolchains are auto-provisioned via Foojay):
+  ```shell
+  ./gradlew build
+  ```
+- **JNI native library** (separate Gradle project in `cpp/`):
+  ```shell
+  cd cpp
+  ./gradlew assemble              # builds for current OS/arch
+  ./gradlew copyToJniResources    # copies into jchdir-native-jni/src/main/resources/natives/<target>/
+  ```
 
 ## Should you use this project?
 
-__NO__! Why not? changing directory can mess up your JVM. Then why does this project exists?
-I was challenged to solve this problem, so I have done it. This does not mean you should use it...
+**NO!** Changing the working directory of a running JVM is global mutable state and can break assumptions in the JDK and third-party libraries.
 
-
+Then why does this project exist? I was challenged to solve this problem, so I did. That does not mean you should use it in production...

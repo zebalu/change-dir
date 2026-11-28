@@ -15,33 +15,36 @@ limitations under the License.
  */
 
 plugins {
-    // Apply the java-library plugin for API and implementation separation.
     id 'java-library'
+    id 'groovy'
 }
 
 repositories {
-    // Use Maven Central for resolving dependencies.
     mavenCentral()
 }
 
 dependencies {
     implementation(project(":jchdir"))
-    // Use JUnit Jupiter for testing.
+    testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
-
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation libs.groovy
+    testImplementation libs.groovy.test.junit6
+    testRuntimeOnly libs.junit.platform.launcher
 }
 
-// Apply a specific Java toolchain to ease working on different environments.
+// Use JDK 17 toolchain for JUnit 6 + Groovy 6 tests, while keeping published bytecode Java 11 compatible.
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(11)
+        languageVersion = JavaLanguageVersion.of(17)
     }
     withJavadocJar()
     withSourcesJar()
 }
 
+tasks.named('compileJava') {
+    options.release = 11
+}
+
 tasks.named('test') {
-    // Use JUnit Platform for unit tests.
     useJUnitPlatform()
 }

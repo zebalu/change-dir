@@ -25,7 +25,7 @@ class NativeChangeDirLoader {
 
     private static final LazyInit<ServiceLoader<NativeChangeDir>> LOADER = new LazyInit<>(()->ServiceLoader.load(NativeChangeDir.class));
     private static final LazyInit<NativeChangeDir> INSTANCE = new LazyInit<>(NativeChangeDirLoader::loadGreatestPreference);
-    private static final Comparator<? super ServiceLoader.Provider<NativeChangeDir>> PREFERENCE_COMPARATOR = Comparator.comparingInt(p->p.get().preference());
+    private static final Comparator<NativeChangeDir> PREFERENCE_COMPARATOR = Comparator.comparingInt(NativeChangeDir::preference);
 
 
     static NativeChangeDir getInstance() {
@@ -33,17 +33,10 @@ class NativeChangeDirLoader {
     }
 
     private static NativeChangeDir loadGreatestPreference() {
-        return LOADER.get().stream().max(PREFERENCE_COMPARATOR).orElse(new ServiceLoader.Provider<>() {
-            @Override
-            public Class<? extends NativeChangeDir> type() {
-                return NoNativeChangeDir.class;
-            }
-
-            @Override
-            public NativeChangeDir get() {
-                return new NoNativeChangeDir();
-            }
-        }).get();
+        return LOADER.get().stream()
+                .map(ServiceLoader.Provider::get)
+                .max(PREFERENCE_COMPARATOR)
+                .orElseGet(NoNativeChangeDir::new);
     }
 
     private static class NoNativeChangeDir implements NativeChangeDir {

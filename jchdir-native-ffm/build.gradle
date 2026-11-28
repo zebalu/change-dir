@@ -16,6 +16,7 @@ limitations under the License.
 
 plugins {
     id 'java-library'
+    id 'groovy'
 }
 
 repositories {
@@ -24,13 +25,13 @@ repositories {
 
 dependencies {
     implementation(project(":jchdir"))
-    // Use JUnit Jupiter for testing.
+    testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
-
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation libs.groovy
+    testImplementation libs.groovy.test.junit6
+    testRuntimeOnly libs.junit.platform.launcher
 }
 
-// Apply a specific Java toolchain to ease working on different environments.
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(22)
@@ -40,6 +41,5 @@ java {
 }
 
 tasks.named('test') {
-    // Use JUnit Platform for unit tests.
     useJUnitPlatform()
 }

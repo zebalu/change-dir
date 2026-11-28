@@ -17,53 +17,102 @@ limitations under the License.
 import org.gradle.internal.jvm.Jvm
 
 plugins {
-    id 'java'
-    id 'c'
+    id 'base'
 }
 
-repositories {
-    mavenCentral()
+def detectHostTarget = {
+    def osName = System.getProperty('os.name', '').toLowerCase(Locale.ROOT)
+    def osArch = System.getProperty('os.arch', '').toLowerCase(Locale.ROOT)
+    def arch = (osArch == 'amd64' || osArch == 'x86_64') ? 'x86_64'
+             : (osArch == 'aarch64' || osArch == 'arm64') ? 'aarch64'
+             : osArch
+
+    if (osName.contains('win')) {
+        return "windows-${arch}"
+    }
+    if (osName.contains('mac') || osName.contains('darwin')) {
+        return "macos-${arch}"
+    }
+    if (osName.contains('linux')) {
+        def isMusl = new File('/lib').listFiles()?.any { it.name.startsWith('ld-musl-') } ?: false
+        return "linux-${arch}-${isMusl ? 'musl' : 'glibc'}"
+    }
+    throw new GradleException("Unsupported host OS: ${osName}")
 }
 
-dependencies {
+def nativeTarget = (findProperty('nativeTarget') ?: detectHostTarget()).toString()
+def libFileName = nativeTarget.startsWith('windows-') ? 'jchdir_jni.dll'
+                : nativeTarget.startsWith('macos-') ? 'libjchdir_jni.dylib'
+                : 'libjchdir_jni.so'
 
-}
+def cSource = file('src/main/c/io_github_zebalu_badidea_chdir_native_impl_jni_JniChDir.c')
+def headerDir = file('src/main/headers')
+def outputDir = layout.buildDirectory.dir("natives/${nativeTarget}")
+def outputFile = outputDir.map { it.file(libFileName) }
+def objDir = layout.buildDirectory.dir("obj/${nativeTarget}")
 
-sourceCompatibility = 11
-targetCompatibility = 11
+tasks.register('compileNative', Exec) {
+    group = 'build'
+    description = "Compiles the JNI native library for target '${nativeTarget}'."
 
+    inputs.file(cSource)
+    inputs.dir(headerDir)
+    inputs.property('nativeTarget', nativeTarget)
+    outputs.file(outputFile)
 
-model {
-    platforms {
-        x64 {
-            architecture "x86_64"
+    def jvmHome = Jvm.current().javaHome
+
+    doFirst {
+        outputDir.get().asFile.mkdirs()
+        objDir.get().asFile.mkdirs()
+
+        def outPath = outputFile.get().asFile.absolutePath
+        if (nativeTarget.startsWith('windows-')) {
+            commandLine(
+                'cl', '/nologo', '/LD', '/O2',
+                "/I${jvmHome}/include",
+                "/I${jvmHome}/include/win32",
+                "/I${headerDir.absolutePath}",
+                cSource.absolutePath,
+                "/Fo${objDir.get().asFile.absolutePath}\\",
+                "/Fe${outPath}"
+            )
+        } else if (nativeTarget.startsWith('macos-')) {
+            def macArch = nativeTarget.contains('aarch64') ? 'arm64' : 'x86_64'
+            commandLine(
+                'clang', '-shared', '-fPIC', '-O2',
+                '-arch', macArch,
+                '-mmacosx-version-min=11.0',
+                "-I${jvmHome}/include",
+                "-I${jvmHome}/include/darwin",
+                "-I${headerDir.absolutePath}",
+                cSource.absolutePath,
+                '-o', outPath
+            )
+        } else if (nativeTarget.startsWith('linux-')) {
+            commandLine(
+                'gcc', '-shared', '-fPIC', '-O2',
+                '-D_FILE_OFFSET_BITS=64',
+                "-I${jvmHome}/include",
+                "-I${jvmHome}/include/linux",
+                "-I${headerDir.absolutePath}",
+                cSource.absolutePath,
+                '-o', outPath
+            )
+        } else {
+            throw new GradleException("Unsupported nativeTarget: ${nativeTarget}")
         }
     }
-
-    components {
-        jchdir_jni(NativeLibrarySpec) {
-            targetPlatform "x64"
-            binaries.all {
-                def jvmHome = Jvm.current().javaHome
-                if (targetPlatform.operatingSystem.macOsX) {
-                    cCompiler.args '-I', "${jvmHome}/include"
-                    cCompiler.args '-I', "${jvmHome}/include/darwin"
-                    cCompiler.args '-mmacosx-version-min=10.4'
-                    linker.args '-mmacosx-version-min=10.4'
-                } else if (targetPlatform.operatingSystem.linux) {
-                    cCompiler.args '-I', "${jvmHome}/include"
-                    cCompiler.args '-I', "${jvmHome}/include/linux"
-                    cCompiler.args '-D_FILE_OFFSET_BITS=64'
-                } else if (targetPlatform.operatingSystem.windows) {
-                    cCompiler.args "-I${jvmHome}/include"
-                    cCompiler.args "-I${jvmHome}/include/win32"
-                } else if (targetPlatform.operatingSystem.freeBSD) {
-                    cCompiler.args '-I', "${jvmHome}/include"
-                    cCompiler.args '-I', "${jvmHome}/include/freebsd"
-                }
-            }
-        }
-    }
 }
 
-classes.dependsOn 'jchdir_jniSharedLibrary'
+tasks.named('assemble') {
+    dependsOn(tasks.named('compileNative'))
+}
+
+tasks.register('copyToJniResources', Copy) {
+    group = 'build'
+    description = "Copies the compiled native library for '${nativeTarget}' into jchdir-native-jni resources."
+    dependsOn(tasks.named('compileNative'))
+    from(outputFile)
+    into(file("../../jchdir-native-jni/src/main/resources/natives/${nativeTarget}"))
+}

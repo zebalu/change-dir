@@ -17,6 +17,7 @@ limitations under the License.
 package io.github.zebalu.badidea.chdir.native_impl.jna;
 
 import com.sun.jna.Native;
+import com.sun.jna.WString;
 import io.github.zebalu.badidea.chdir.util.LazyInit;
 
 class WindowsChDir implements CommonChDir {
@@ -24,6 +25,6 @@ class WindowsChDir implements CommonChDir {
 
     @Override
     public boolean chdir(String path) {
-        return 0 == msvcrtChDir.get()._chdir(path);
+        return 0 == msvcrtChDir.get()._wchdir(new WString(path));
     }
 }

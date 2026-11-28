@@ -1,0 +1,168 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-native-windows:
+    name: Native Windows (${{ matrix.target }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x86_64
+            msvc-arch: x64
+          - target: windows-aarch64
+            msvc-arch: amd64_arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc-arch }}
+
+      - name: Compile JNI DLL via Gradle
+        working-directory: cpp
+        shell: cmd
+        run: gradlew.bat assemble -PnativeTarget=${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target }}
+          path: cpp/jchdir-jni/build/natives/${{ matrix.target }}/jchdir_jni.dll
+
+  build-native-linux-glibc:
+    name: Native Linux glibc (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64-glibc
+            runner: ubuntu-latest
+          - target: linux-aarch64-glibc
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Compile JNI shared library via Gradle
+        working-directory: cpp
+        run: ./gradlew assemble -PnativeTarget=${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target }}
+          path: cpp/jchdir-jni/build/natives/${{ matrix.target }}/libjchdir_jni.so
+
+  build-native-linux-musl:
+    name: Native Linux musl (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: alpine:3.21
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64-musl
+            runner: ubuntu-latest
+          - target: linux-aarch64-musl
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain and JDK
+        run: apk add --no-cache gcc musl-dev openjdk21-jdk
+
+      - name: Compile JNI shared library (musl) via Gradle
+        working-directory: cpp
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-21-openjdk
+        run: ./gradlew assemble -PnativeTarget=${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target }}
+          path: cpp/jchdir-jni/build/natives/${{ matrix.target }}/libjchdir_jni.so
+
+  build-native-macos:
+    name: Native macOS (x86_64 & aarch64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Compile JNI dylibs via Gradle (x86_64 & arm64)
+        working-directory: cpp
+        run: |
+          ./gradlew assemble -PnativeTarget=macos-x86_64
+          ./gradlew assemble -PnativeTarget=macos-aarch64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-x86_64
+          path: cpp/jchdir-jni/build/natives/macos-x86_64/libjchdir_jni.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-aarch64
+          path: cpp/jchdir-jni/build/natives/macos-aarch64/libjchdir_jni.dylib
+
+  build-java:
+    name: Build & Test Java Modules
+    needs:
+      - build-native-windows
+      - build-native-linux-glibc
+      - build-native-linux-musl
+      - build-native-macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Download all native libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: jchdir-native-jni/src/main/resources/natives
+
+      - name: Normalize downloaded native directory names
+        run: |
+          cd jchdir-native-jni/src/main/resources/natives
+          for d in native-*; do
+            mv "$d" "${d#native-}"
+          done
+          ls -laR
+
+      - name: Build with Gradle
+        run: ./gradlew build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jars
+          path: |
+            jchdir/build/libs/*.jar
+            jchdir-native-ffm/build/libs/*.jar
+            jchdir-native-jna/build/libs/*.jar
+            jchdir-native-jni/build/libs/*.jar

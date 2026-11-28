@@ -64,10 +64,10 @@ public final class ChangeDir {
         lock = new ReentrantLock(config.fairLock());
         logLevel = config.logLevel();
         nativeChangeDir = NativeChangeDirLoader.getInstance();
-        System.out.println(nativeChangeDir.getClass().getName());
+        LOG.log(logLevel, "Using native implementation: {0}", nativeChangeDir.getClass().getName());
         dir = System.getProperty("user.dir");
         try {
-            Field fileFs = File.class.getDeclaredField("FS");
+            Field fileFs = findFileSystemField();
             fileFs.setAccessible(true);
             fileObject = fileFs.get(null);
             fileField = fileObject.getClass().getDeclaredField("userDir");
@@ -129,7 +129,7 @@ public final class ChangeDir {
             } else {
                 pathField.set(pathObject, toSet.getBytes(StandardCharsets.UTF_8));
             }
-            boolean nativeSuccess = nativeChangeDir.changeDir(dir);
+            boolean nativeSuccess = nativeChangeDir.changeDir(toSet);
             if(!nativeSuccess) {
                 LOG.log(logLevel, "Can not change native directory");
             }
@@ -152,6 +152,14 @@ public final class ChangeDir {
             return absCanonFile.getPath();
         } catch (IOException ioe) {
             throw new IllegalArgumentException("Can not use path: "+dir, ioe);
+        }
+    }
+
+    private static Field findFileSystemField() throws NoSuchFieldException {
+        try {
+            return File.class.getDeclaredField("FS");
+        } catch (NoSuchFieldException e) {
+            return File.class.getDeclaredField("fs");
         }
     }
 
