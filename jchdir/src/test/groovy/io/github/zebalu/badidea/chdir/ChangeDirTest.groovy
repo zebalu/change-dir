@@ -23,7 +23,10 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+import static org.junit.jupiter.api.Assertions.assertAll
+import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
 
 @ForkedJvm(jvmArgs = [
     '--add-opens', 'java.base/java.io=ALL-UNNAMED',
@@ -40,14 +43,44 @@ class ChangeDirTest {
 
         try {
             ChangeDir.instance.changeDir(other)
-
             Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
 
-            assert Files.exists(other.resolve('pear.txt'))
-            assert Path.of(new File('apple.txt').absolutePath).normalize() == otherReal.resolve('apple.txt')
-            assert Path.of(System.getProperty('user.dir')).toRealPath() == otherReal
-            assert Path.of(ChangeDir.instance.getCWD()).toRealPath() == otherReal
-            assert readOsWorkingDirectory() == originalOsCwd
+            assertAll(
+                {
+                    assertTrue(
+                        Files.exists(other.resolve('pear.txt')),
+                        "pear.txt should have been created via NIO Path inside ${other.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal.resolve('apple.txt'),
+                        Path.of(new File('apple.txt').absolutePath).normalize(),
+                        "Relative File('apple.txt') should resolve inside ${otherReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal,
+                        Path.of(System.getProperty('user.dir')).toRealPath(),
+                        "System property 'user.dir' should point to ${otherReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal,
+                        Path.of(ChangeDir.instance.getCWD()).toRealPath(),
+                        "ChangeDir.getCWD() should return ${otherReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        originalOsCwd,
+                        readOsWorkingDirectory(),
+                        "Without a native module, OS-level working directory should remain ${originalOsCwd}"
+                    )
+                }
+            )
         } finally {
             tempDir.toFile().deleteDir()
         }
@@ -63,11 +96,23 @@ class ChangeDirTest {
         try {
             ChangeDir.instance.changeDir(subA)
             ChangeDir.instance.changeDir('../b')
-
             Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
 
-            assert Files.exists(subB.resolve('pear.txt'))
-            assert Path.of(ChangeDir.instance.getCWD()).toRealPath() == subBReal
+            assertAll(
+                {
+                    assertTrue(
+                        Files.exists(subB.resolve('pear.txt')),
+                        "pear.txt should have been created inside ${subB.toAbsolutePath()} after navigating to '../b'"
+                    )
+                },
+                {
+                    assertEquals(
+                        subBReal,
+                        Path.of(ChangeDir.instance.getCWD()).toRealPath(),
+                        "ChangeDir.getCWD() should resolve '../b' to ${subBReal}"
+                    )
+                }
+            )
         } finally {
             tempDir.toFile().deleteDir()
         }
@@ -81,13 +126,37 @@ class ChangeDirTest {
 
         try {
             ChangeDir.instance.changeDir(unicodeDir)
-
             Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
 
-            assert Files.exists(unicodeDir.resolve('pear.txt'))
-            assert Path.of(new File('apple.txt').absolutePath).normalize() == unicodeReal.resolve('apple.txt')
-            assert Path.of(System.getProperty('user.dir')).toRealPath() == unicodeReal
-            assert Path.of(ChangeDir.instance.getCWD()).toRealPath() == unicodeReal
+            assertAll(
+                {
+                    assertTrue(
+                        Files.exists(unicodeDir.resolve('pear.txt')),
+                        "pear.txt should have been created inside Unicode directory ${unicodeDir.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertEquals(
+                        unicodeReal.resolve('apple.txt'),
+                        Path.of(new File('apple.txt').absolutePath).normalize(),
+                        "Relative File('apple.txt') should resolve inside Unicode directory ${unicodeReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        unicodeReal,
+                        Path.of(System.getProperty('user.dir')).toRealPath(),
+                        "System property 'user.dir' should point to Unicode directory ${unicodeReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        unicodeReal,
+                        Path.of(ChangeDir.instance.getCWD()).toRealPath(),
+                        "ChangeDir.getCWD() should return Unicode directory ${unicodeReal}"
+                    )
+                }
+            )
         } finally {
             tempDir.toFile().deleteDir()
         }
@@ -96,10 +165,13 @@ class ChangeDirTest {
     @Test
     void 'rejects non-existent directory'() {
         Path tempDir = Files.createTempDirectory('jchdir-missing-')
+        Path missing = tempDir.resolve('does-not-exist')
         try {
-            assertThrows(IllegalArgumentException) {
-                ChangeDir.instance.changeDir(tempDir.resolve('does-not-exist'))
-            }
+            assertThrows(
+                IllegalArgumentException,
+                { ChangeDir.instance.changeDir(missing) },
+                "changeDir should throw IllegalArgumentException for non-existent directory ${missing.toAbsolutePath()}"
+            )
         } finally {
             tempDir.toFile().deleteDir()
         }
@@ -110,9 +182,11 @@ class ChangeDirTest {
         Path tempDir = Files.createTempDirectory('jchdir-file-')
         Path regularFile = Files.writeString(tempDir.resolve('regular.txt'), 'hi')
         try {
-            assertThrows(IllegalArgumentException) {
-                ChangeDir.instance.changeDir(regularFile)
-            }
+            assertThrows(
+                IllegalArgumentException,
+                { ChangeDir.instance.changeDir(regularFile) },
+                "changeDir should throw IllegalArgumentException for regular file ${regularFile.toAbsolutePath()}"
+            )
         } finally {
             tempDir.toFile().deleteDir()
         }
@@ -122,7 +196,10 @@ class ChangeDirTest {
         boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')
         Process p = (isWindows ? ['cmd', '/u', '/c', 'cd'] : ['pwd']).execute()
         byte[] bytes = p.inputStream.readAllBytes()
-        assert p.waitFor() == 0
+        int exitCode = p.waitFor()
+        if (exitCode != 0) {
+            throw new IllegalStateException("OS CWD probe exited with code ${exitCode}")
+        }
         String raw = new String(bytes, isWindows ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_8)
         Path.of(raw.replace('\uFEFF', '').trim()).toRealPath()
     }

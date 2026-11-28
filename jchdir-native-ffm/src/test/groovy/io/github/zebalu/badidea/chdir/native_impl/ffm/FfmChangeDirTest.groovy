@@ -24,6 +24,10 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+import static org.junit.jupiter.api.Assertions.assertAll
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertTrue
+
 @ForkedJvm(jvmArgs = [
     '--add-opens', 'java.base/java.io=ALL-UNNAMED',
     '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED',
@@ -40,15 +44,50 @@ class FfmChangeDirTest {
 
         try {
             ChangeDir.instance.changeDir(other)
-
-            assert new File('apple.txt').createNewFile()
+            boolean appleCreated = new File('apple.txt').createNewFile()
             Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
 
-            assert Files.exists(other.resolve('apple.txt'))
-            assert Files.exists(other.resolve('pear.txt'))
-            assert Path.of(System.getProperty('user.dir')).toRealPath() == otherReal
-            assert Path.of(ChangeDir.instance.getCWD()).toRealPath() == otherReal
-            assert readOsWorkingDirectory() == otherReal
+            assertAll(
+                {
+                    assertTrue(
+                        appleCreated,
+                        "new File('apple.txt').createNewFile() should succeed after FFM chdir to ${other.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertTrue(
+                        Files.exists(other.resolve('apple.txt')),
+                        "apple.txt should have been created inside ${other.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertTrue(
+                        Files.exists(other.resolve('pear.txt')),
+                        "pear.txt should have been created inside ${other.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal,
+                        Path.of(System.getProperty('user.dir')).toRealPath(),
+                        "System property 'user.dir' should point to ${otherReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal,
+                        Path.of(ChangeDir.instance.getCWD()).toRealPath(),
+                        "ChangeDir.getCWD() should return ${otherReal}"
+                    )
+                },
+                {
+                    assertEquals(
+                        otherReal,
+                        readOsWorkingDirectory(),
+                        "FFM native implementation should change OS-level working directory to ${otherReal}"
+                    )
+                }
+            )
         } finally {
             ChangeDir.instance.changeDir(originalDir)
             tempDir.toFile().deleteDir()
@@ -64,13 +103,36 @@ class FfmChangeDirTest {
 
         try {
             ChangeDir.instance.changeDir(unicodeDir)
-
-            assert new File('apple.txt').createNewFile()
+            boolean appleCreated = new File('apple.txt').createNewFile()
             Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
 
-            assert Files.exists(unicodeDir.resolve('apple.txt'))
-            assert Files.exists(unicodeDir.resolve('pear.txt'))
-            assert readOsWorkingDirectory() == unicodeReal
+            assertAll(
+                {
+                    assertTrue(
+                        appleCreated,
+                        "new File('apple.txt').createNewFile() should succeed after FFM chdir to Unicode path ${unicodeDir.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertTrue(
+                        Files.exists(unicodeDir.resolve('apple.txt')),
+                        "apple.txt should have been created inside Unicode directory ${unicodeDir.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertTrue(
+                        Files.exists(unicodeDir.resolve('pear.txt')),
+                        "pear.txt should have been created inside Unicode directory ${unicodeDir.toAbsolutePath()}"
+                    )
+                },
+                {
+                    assertEquals(
+                        unicodeReal,
+                        readOsWorkingDirectory(),
+                        "FFM native implementation should change OS-level working directory to Unicode path ${unicodeReal}"
+                    )
+                }
+            )
         } finally {
             ChangeDir.instance.changeDir(originalDir)
             tempDir.toFile().deleteDir()
@@ -81,7 +143,10 @@ class FfmChangeDirTest {
         boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')
         Process p = (isWindows ? ['cmd', '/u', '/c', 'cd'] : ['pwd']).execute()
         byte[] bytes = p.inputStream.readAllBytes()
-        assert p.waitFor() == 0
+        int exitCode = p.waitFor()
+        if (exitCode != 0) {
+            throw new IllegalStateException("OS CWD probe exited with code ${exitCode}")
+        }
         String raw = new String(bytes, isWindows ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_8)
         Path.of(raw.replace('\uFEFF', '').trim()).toRealPath()
     }
