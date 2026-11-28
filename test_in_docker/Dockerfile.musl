@@ -1,11 +1,15 @@
-FROM eclipse-temurin:17-jdk-alpine AS jdk17
-FROM eclipse-temurin:22-jdk-alpine AS jdk22
-FROM eclipse-temurin:21-jdk-alpine
+FROM bellsoft/liberica-openjdk-alpine:17 AS jdk17
+RUN cp -a "$JAVA_HOME" /opt/jdk
+
+FROM bellsoft/liberica-openjdk-alpine:22 AS jdk22
+RUN cp -a "$JAVA_HOME" /opt/jdk
+
+FROM bellsoft/liberica-openjdk-alpine:21
 
 RUN apk add --no-cache bash
 
-COPY --from=jdk17 /opt/java/openjdk /opt/jdks/jdk-17
-COPY --from=jdk22 /opt/java/openjdk /opt/jdks/jdk-22
+COPY --from=jdk17 /opt/jdk /opt/jdks/jdk-17
+COPY --from=jdk22 /opt/jdk /opt/jdks/jdk-22
 
 WORKDIR /workspace
 
