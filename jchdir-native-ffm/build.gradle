@@ -32,12 +32,18 @@ dependencies {
     testRuntimeOnly libs.junit.platform.launcher
 }
 
+// Use LTS JDK 25 toolchain (available on all platforms including Windows ARM64),
+// while keeping published bytecode Java 22 compatible.
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(22)
+        languageVersion = JavaLanguageVersion.of(25)
     }
     withJavadocJar()
     withSourcesJar()
+}
+
+tasks.named('compileJava') {
+    options.release = 22
 }
 
 tasks.named('test') {
