@@ -14,6 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
  */
 
+/**
+ * Module declaration for the native implementation of the chdir functionality using JNA.
+ */
 module change.dir.jchdir.native_impl.jna {
     requires java.base;
     requires com.sun.jna;

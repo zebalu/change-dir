@@ -16,6 +16,13 @@ limitations under the License.
 
 package io.github.zebalu.badidea.chdir.native_impl.jni;
 
+/** Entry point for the native implementation of chdir. */
 public class JniChDir {
+    /**
+     * Native implementation of chdir.
+     *
+     * @param path The path to change the current working directory to.
+     * @return 0 on success, something else on failure.
+     */
     public native int chDir(String path);
 }
