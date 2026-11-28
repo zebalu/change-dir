@@ -17,6 +17,7 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
           - windows-latest
+          - windows-11-arm
           - macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,4 +43,34 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports-${{ matrix.os }}
+          path: "**/build/reports/tests/**"
+
+  test-linux-musl:
+    name: Build & Test (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64-musl
+            runner: ubuntu-latest
+          - target: linux-aarch64-musl
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build musl test image
+        run: docker build -t jchdir-test-musl -f test_in_docker/Dockerfile.musl test_in_docker
+
+      - name: Run Gradle build & tests in Alpine musl container
+        run: |
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            jchdir-test-musl
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.target }}
           path: "**/build/reports/tests/**"
