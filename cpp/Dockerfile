@@ -1,6 +1,6 @@
-FROM ubuntu:latest
+FROM ubuntu:24.04
 
-RUN apt update && apt install -y gcc openjdk-21-jdk
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev openjdk-21-jdk-headless && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /cpp
 

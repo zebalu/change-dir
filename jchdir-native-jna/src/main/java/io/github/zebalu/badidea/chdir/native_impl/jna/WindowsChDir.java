@@ -27,4 +27,14 @@ class WindowsChDir implements CommonChDir {
     public boolean chdir(String path) {
         return 0 == msvcrtChDir.get()._wchdir(new WString(path));
     }
+
+    @Override
+    public boolean isAvailable() {
+        try {
+            msvcrtChDir.get();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

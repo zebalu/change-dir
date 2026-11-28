@@ -21,27 +21,33 @@ import io.github.zebalu.badidea.chdir.util.LazyInit;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 
 /**
  * JNI based implementation of the {@link NativeChangeDir} interface. During first usage it extracts the
- * platform-appropriate native library (.dll, .so, or .dylib) into {@code java.io.tmpdir} using a
- * content-hashed filename to avoid version collisions.
+ * platform-appropriate native library (.dll, .so, or .dylib) into a private temporary directory
+ * created specifically for this JVM process.
  * Should not be used directly, only through the {@link io.github.zebalu.badidea.chdir.ChangeDir} instance.
  */
 public class JniNativeChangeDir implements NativeChangeDir {
     private static final System.Logger LOG = System.getLogger(JniNativeChangeDir.class.getName());
+    private static volatile Path extractedLibPath;
     private static final LazyInit<JniChDir> INSTANCE = new LazyInit<>(() -> {
         loadLibrary();
         return new JniChDir();
     });
+
+    /**
+     * Creates a new {@link JniNativeChangeDir} instance.
+     */
+    public JniNativeChangeDir() {
+    }
 
     /**
      * {@inheritDoc}
@@ -60,12 +66,30 @@ public class JniNativeChangeDir implements NativeChangeDir {
         return 1;
     }
 
-    private static void loadLibrary() {
-        String toLoad = getOrCreateLibPath();
-        System.load(toLoad);
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isAvailable() {
+        try {
+            INSTANCE.get();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
-    private static String getOrCreateLibPath() {
+    static Path getExtractedLibPath() {
+        return extractedLibPath;
+    }
+
+    private static void loadLibrary() {
+        Path toLoad = extractLibrary();
+        extractedLibPath = toLoad;
+        System.load(toLoad.toString());
+    }
+
+    private static Path extractLibrary() {
         String os = detectOs();
         String arch = detectArch();
         String platform = "linux".equals(os)
@@ -87,14 +111,32 @@ public class JniNativeChangeDir implements NativeChangeDir {
             LOG.log(System.Logger.Level.DEBUG, "Falling back to legacy native resource: {0}", legacyPath);
         }
 
-        String hash = shortSha256(libBytes);
-        Path tmpDir = Path.of(System.getProperty("java.io.tmpdir"));
-        Path libPath = tmpDir.resolve(baseName + "-" + platform + "-" + hash + "." + ext);
-        if (!Files.exists(libPath)) {
-            writeAtomically(libBytes, tmpDir, libPath, baseName, ext);
+        boolean posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
+        try {
+            Path tempDir = posix
+                    ? Files.createTempDirectory("jchdir-jni-",
+                            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+                    : Files.createTempDirectory("jchdir-jni-");
+            Path libFile = tempDir.resolve(fileName);
+            Files.write(libFile, libBytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            if (posix) {
+                Files.setPosixFilePermissions(libFile, PosixFilePermissions.fromString("rwx------"));
+            }
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try {
+                    Files.deleteIfExists(libFile);
+                } catch (IOException ignored) {
+                }
+                try {
+                    Files.deleteIfExists(tempDir);
+                } catch (IOException ignored) {
+                }
+            }, "jchdir-jni-cleanup"));
+            LOG.log(System.Logger.Level.DEBUG, "Loading native library: {0}", libFile);
+            return libFile;
+        } catch (IOException ioe) {
+            throw new IllegalStateException("Cannot extract native library " + fileName, ioe);
         }
-        LOG.log(System.Logger.Level.DEBUG, "Loading native library: {0}", libPath);
-        return libPath.toString();
     }
 
     private static byte[] readResourceBytes(String resourcePath) {
@@ -105,32 +147,6 @@ public class JniNativeChangeDir implements NativeChangeDir {
             return is.readAllBytes();
         } catch (IOException ioe) {
             throw new IllegalStateException("Cannot read native library resource: " + resourcePath, ioe);
-        }
-    }
-
-    private static void writeAtomically(byte[] bytes, Path tmpDir, Path target, String prefix, String ext) {
-        Path tempFile = null;
-        try {
-            tempFile = Files.createTempFile(tmpDir, prefix + "-", "." + ext);
-            Files.write(tempFile, bytes);
-            try {
-                Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException ioe) {
-            if (Files.exists(target)) {
-                // Another process may have extracted the identical file concurrently
-                return;
-            }
-            throw new IllegalStateException("Cannot extract native library to " + target, ioe);
-        } finally {
-            if (tempFile != null) {
-                try {
-                    Files.deleteIfExists(tempFile);
-                } catch (IOException ignored) {
-                }
-            }
         }
     }
 
@@ -187,19 +203,6 @@ public class JniNativeChangeDir implements NativeChangeDir {
                 return "dylib";
             default:
                 return "so";
-        }
-    }
-
-    private static String shortSha256(byte[] data) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
-            StringBuilder sb = new StringBuilder(16);
-            for (int i = 0; i < 8; i++) {
-                sb.append(String.format("%02x", digest[i]));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 algorithm not available", e);
         }
     }
 }

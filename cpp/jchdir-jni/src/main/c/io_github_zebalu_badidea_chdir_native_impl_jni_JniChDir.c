@@ -22,10 +22,63 @@ limitations under the License.
     #include <string.h>
     #include <wchar.h>
 #else
+    #include <stdint.h>
+    #include <stdlib.h>
     #include <unistd.h>
+
+static char *utf16_to_utf8(const jchar *chars, jsize len) {
+    if (len < 0) {
+        return NULL;
+    }
+    char *out = (char *)malloc((size_t)len * 3 + 1);
+    if (out == NULL) {
+        return NULL;
+    }
+    size_t pos = 0;
+    for (jsize i = 0; i < len; ++i) {
+        uint16_t ch = (uint16_t)chars[i];
+        if (ch == 0) {
+            free(out);
+            return NULL;
+        }
+        if (ch < 0x80u) {
+            out[pos++] = (char)ch;
+        } else if (ch < 0x800u) {
+            out[pos++] = (char)(0xC0u | (ch >> 6));
+            out[pos++] = (char)(0x80u | (ch & 0x3Fu));
+        } else if (ch >= 0xD800u && ch <= 0xDBFFu) {
+            if (i + 1 >= len) {
+                free(out);
+                return NULL;
+            }
+            uint16_t low = (uint16_t)chars[++i];
+            if (low < 0xDC00u || low > 0xDFFFu) {
+                free(out);
+                return NULL;
+            }
+            uint32_t cp = 0x10000u + (((uint32_t)(ch - 0xD800u) << 10) | (uint32_t)(low - 0xDC00u));
+            out[pos++] = (char)(0xF0u | (cp >> 18));
+            out[pos++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+            out[pos++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            out[pos++] = (char)(0x80u | (cp & 0x3Fu));
+        } else if (ch >= 0xDC00u && ch <= 0xDFFFu) {
+            free(out);
+            return NULL;
+        } else {
+            out[pos++] = (char)(0xE0u | (ch >> 12));
+            out[pos++] = (char)(0x80u | ((ch >> 6) & 0x3Fu));
+            out[pos++] = (char)(0x80u | (ch & 0x3Fu));
+        }
+    }
+    out[pos] = '\0';
+    return out;
+}
 #endif
 
 JNIEXPORT jint JNICALL Java_io_github_zebalu_badidea_chdir_native_1impl_jni_JniChDir_chDir(JNIEnv *env, jobject jobj, jstring jstr) {
+    if (jstr == NULL) {
+        return -1;
+    }
     int result;
     #ifdef _WIN32
         jsize len = (*env)->GetStringLength(env, jstr);
@@ -44,12 +97,18 @@ JNIEXPORT jint JNICALL Java_io_github_zebalu_badidea_chdir_native_1impl_jni_JniC
         free(wpath);
         (*env)->ReleaseStringChars(env, jstr, chars);
     #else
-        const char *nativeString = (*env)->GetStringUTFChars(env, jstr, NULL);
-        if (nativeString == NULL) {
+        jsize len = (*env)->GetStringLength(env, jstr);
+        const jchar *chars = (*env)->GetStringChars(env, jstr, NULL);
+        if (chars == NULL) {
             return -1;
         }
-        result = chdir(nativeString);
-        (*env)->ReleaseStringUTFChars(env, jstr, nativeString);
+        char *utf8Path = utf16_to_utf8(chars, len);
+        (*env)->ReleaseStringChars(env, jstr, chars);
+        if (utf8Path == NULL) {
+            return -1;
+        }
+        result = chdir(utf8Path);
+        free(utf8Path);
     #endif
     return result;
 }

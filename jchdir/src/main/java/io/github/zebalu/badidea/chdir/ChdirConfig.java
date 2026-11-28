@@ -22,6 +22,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.function.Consumer;
 
@@ -35,7 +36,7 @@ import java.util.function.Consumer;
  *     <li>jvm properties</li>
  * </ol>
  *
- * The strength order is: nothing (weakest) --&gt; to --&gt; jvm properties (strognest) as that one is directly linked to the started JVM.
+ * The strength order is: nothing (weakest) --&gt; to --&gt; jvm properties (strongest) as that one is directly linked to the started JVM.
  */
 public final class ChdirConfig {
 
@@ -44,7 +45,7 @@ public final class ChdirConfig {
 
     /** the key in config properties object to set log level. Value: {@value #PROPS_LOG_LEVEL} */
     public static final String PROPS_LOG_LEVEL = "logLevel";
-    /** the key in config properties object to set lock fairness. Valu: {@value #PROPS_FAIR_LOCK} */
+    /** the key in config properties object to set lock fairness. Value: {@value #PROPS_FAIR_LOCK} */
     public static final String PROPS_FAIR_LOCK = "fairLock";
 
     /** JVM property to set log level. Value: {@value #JVM_JCHDIR_LOG_LEVEL} */
@@ -73,7 +74,7 @@ public final class ChdirConfig {
     }
 
     /**
-     * Trys to initialise a config with a custom setting. The config can only be initialised once / JVM.
+     * Tries to initialise a config with a custom setting. The config can only be initialised once / JVM.
      * @param config this lambda gets the current properties (merged default, user, env, and jvm properties) and can modify it.
      *               The modified object is then used to initialise a config. In case it is <code>null</code> behaves like getInstance.
      * @return the ChdirConfig instance
@@ -106,8 +107,8 @@ public final class ChdirConfig {
     }
 
     /**
-     * Returns the log level we want ot see {@link ChangeDir} logs on.
-     * @return The requested log elvel. {@link Level#DEBUG} yb default.
+     * Returns the log level we want to see {@link ChangeDir} logs on.
+     * @return The requested log level. {@link Level#DEBUG} by default.
      */
     public Level logLevel() {
         return logLevel;
@@ -130,7 +131,7 @@ public final class ChdirConfig {
         currentProperties.setProperty(PROPS_LOG_LEVEL, logLevel.toString());
         currentProperties.setProperty(PROPS_FAIR_LOCK, Boolean.toString(fairLock));
         synchronized (ChdirConfig.class) {
-            try (FileWriter fw = new FileWriter(CONFIG_FILE)) {
+            try (FileWriter fw = new FileWriter(CONFIG_FILE, StandardCharsets.UTF_8)) {
                 currentProperties.store(fw, "saved from stacktrace:\n"+createStackTraceString(2));
             }
         }
@@ -157,14 +158,23 @@ public final class ChdirConfig {
 
     private static Properties mergeAllProperties() {
         Properties props = createDefaultProps();
-        loadUserConfgis(props);
+        loadUserConfigs(props);
         loadEnvironmentSettings(props);
         loadJvmProperties(props);
         return props;
     }
 
     private static ChdirConfig createFromProperties(Properties props) {
-        Level logLevel = Level.valueOf(props.getProperty(PROPS_LOG_LEVEL));
+        String rawLogLevel = props.getProperty(PROPS_LOG_LEVEL);
+        if (rawLogLevel == null) {
+            throw new IllegalArgumentException("Unsupported logLevel: null");
+        }
+        Level logLevel;
+        try {
+            logLevel = Level.valueOf(rawLogLevel.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Unsupported logLevel: " + rawLogLevel, e);
+        }
         boolean fairLock = Boolean.parseBoolean(props.getProperty(PROPS_FAIR_LOCK));
         return new ChdirConfig(logLevel, fairLock);
     }
@@ -178,9 +188,9 @@ public final class ChdirConfig {
         loadJvmProperty(props, JVM_JCHDIR_FAIR_LOCK, PROPS_FAIR_LOCK);
     }
 
-    private static void loadJvmProperty(Properties props, String jvmPorpKey, String storePropKey) {
-        if (System.getProperties().containsKey(jvmPorpKey)) {
-            props.setProperty(storePropKey, System.getProperty(jvmPorpKey));
+    private static void loadJvmProperty(Properties props, String jvmPropKey, String storePropKey) {
+        if (System.getProperties().containsKey(jvmPropKey)) {
+            props.setProperty(storePropKey, System.getProperty(jvmPropKey));
         }
     }
 
@@ -204,7 +214,7 @@ public final class ChdirConfig {
      *
      * @param props The properties object to update with the loaded config
      */
-    private static void loadUserConfgis(Properties props) {
+    private static void loadUserConfigs(Properties props) {
         if(CONFIG_FILE.exists()) {
             try (FileReader reader = new FileReader(CONFIG_FILE, StandardCharsets.UTF_8)) {
                 props.load(reader);
@@ -216,7 +226,7 @@ public final class ChdirConfig {
 
     /**
      * Creates the default config values. This is the weakest config.
-     * @return a {@link Properties} object with all values set to the default values as Strign
+     * @return a {@link Properties} object with all values set to the default values as String
      */
     private static Properties createDefaultProps() {
         Properties props = new Properties();

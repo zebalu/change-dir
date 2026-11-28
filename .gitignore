@@ -1,8 +1,30 @@
-# Ignore Gradle project-specific cache directory
-.gradle
+# Gradle
+.gradle/
+build/
+**/build/
 
-# Ignore Gradle build output directory
-build
+# IDE
+.idea/
+*.iml
+.project
+.classpath
+.settings/
+.vscode/
 
-# Ignore PGP key files
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets / keys
 *.pgp
+*.gpg
+*.asc
+*.key
+
+# Local working files
+TODO.md
+temp/
+tmp/
+/*.dll
+/*.so
+/*.dylib

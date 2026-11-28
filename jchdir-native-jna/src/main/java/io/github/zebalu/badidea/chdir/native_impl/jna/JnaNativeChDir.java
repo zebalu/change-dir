@@ -49,4 +49,16 @@ public class JnaNativeChDir implements NativeChangeDir {
     public int preference() {
         return 4;
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isAvailable() {
+        try {
+            return chDir.isAvailable();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

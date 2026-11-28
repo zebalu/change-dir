@@ -26,4 +26,14 @@ class UnixChDir implements CommonChDir {
     public boolean chdir(String path) {
         return 0 == libcChDir.get().chdir(path);
     }
+
+    @Override
+    public boolean isAvailable() {
+        try {
+            libcChDir.get();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

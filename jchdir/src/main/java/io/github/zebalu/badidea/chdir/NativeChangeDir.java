@@ -42,4 +42,13 @@ public interface NativeChangeDir {
      * @return preference code
      */
     int preference();
+
+    /**
+     * Checks whether this native implementation is usable in the current runtime environment.
+     *
+     * @return {@code true} if this implementation is available at runtime
+     */
+    default boolean isAvailable() {
+        return true;
+    }
 }

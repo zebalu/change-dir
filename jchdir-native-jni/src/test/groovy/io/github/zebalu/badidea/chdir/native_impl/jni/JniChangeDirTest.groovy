@@ -18,135 +18,52 @@ package io.github.zebalu.badidea.chdir.native_impl.jni
 
 import groovy.junit6.plugin.ForkedJvm
 import io.github.zebalu.badidea.chdir.ChangeDir
+import io.github.zebalu.badidea.chdir.testsupport.AbstractNativeChangeDirSpec
 import org.junit.jupiter.api.Test
 
-import java.nio.charset.StandardCharsets
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermission
 
-import static org.junit.jupiter.api.Assertions.assertAll
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 @ForkedJvm(jvmArgs = [
     '--add-opens', 'java.base/java.io=ALL-UNNAMED',
     '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED'
 ])
-class JniChangeDirTest {
+class JniChangeDirTest extends AbstractNativeChangeDirSpec {
 
-    @Test
-    void 'changes both Java and OS working directory'() {
-        Path originalDir = readOsWorkingDirectory()
-        Path tempDir = Files.createTempDirectory('jchdir-jni-')
-        Path other = Files.createDirectory(tempDir.resolve('other'))
-        Path otherReal = other.toRealPath()
-
-        try {
-            ChangeDir.instance.changeDir(other)
-            boolean appleCreated = new File('apple.txt').createNewFile()
-            Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
-
-            assertAll(
-                {
-                    assertTrue(
-                        appleCreated,
-                        "new File('apple.txt').createNewFile() should succeed after JNI chdir to ${other.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertTrue(
-                        Files.exists(other.resolve('apple.txt')),
-                        "apple.txt should have been created inside ${other.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertTrue(
-                        Files.exists(other.resolve('pear.txt')),
-                        "pear.txt should have been created inside ${other.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertEquals(
-                        otherReal,
-                        Path.of(System.getProperty('user.dir')).toRealPath(),
-                        "System property 'user.dir' should point to ${otherReal}"
-                    )
-                },
-                {
-                    assertEquals(
-                        otherReal,
-                        Path.of(ChangeDir.instance.getCWD()).toRealPath(),
-                        "ChangeDir.getCWD() should return ${otherReal}"
-                    )
-                },
-                {
-                    assertEquals(
-                        otherReal,
-                        readOsWorkingDirectory(),
-                        "JNI native implementation should change OS-level working directory to ${otherReal}"
-                    )
-                }
-            )
-        } finally {
-            ChangeDir.instance.changeDir(originalDir)
-            tempDir.toFile().deleteDir()
-        }
+    @Override
+    protected String providerLabel() {
+        'JNI'
     }
 
     @Test
-    void 'changes OS working directory to Unicode path'() {
-        Path originalDir = readOsWorkingDirectory()
-        Path tempDir = Files.createTempDirectory('jchdir-jni-unicode-')
-        Path unicodeDir = Files.createDirectory(tempDir.resolve('árvíztűrő_tükörfúrógép'))
-        Path unicodeReal = unicodeDir.toRealPath()
-
-        try {
-            ChangeDir.instance.changeDir(unicodeDir)
-            boolean appleCreated = new File('apple.txt').createNewFile()
-            Files.writeString(Path.of('pear.txt'), 'pear', StandardCharsets.UTF_8)
-
-            assertAll(
-                {
-                    assertTrue(
-                        appleCreated,
-                        "new File('apple.txt').createNewFile() should succeed after JNI chdir to Unicode path ${unicodeDir.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertTrue(
-                        Files.exists(unicodeDir.resolve('apple.txt')),
-                        "apple.txt should have been created inside Unicode directory ${unicodeDir.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertTrue(
-                        Files.exists(unicodeDir.resolve('pear.txt')),
-                        "pear.txt should have been created inside Unicode directory ${unicodeDir.toAbsolutePath()}"
-                    )
-                },
-                {
-                    assertEquals(
-                        unicodeReal,
-                        readOsWorkingDirectory(),
-                        "JNI native implementation should change OS-level working directory to Unicode path ${unicodeReal}"
-                    )
-                }
+    void 'extracts native library into a private jchdir-jni temp directory'() {
+        assertTrue(ChangeDir.instance.hasNativeSupport())
+        Path extracted = JniNativeChangeDir.getExtractedLibPath()
+        assertNotNull(extracted, 'Extracted JNI library path should be recorded')
+        assertTrue(Files.isRegularFile(extracted), "Extracted JNI library should exist at ${extracted}")
+        Path parent = extracted.parent
+        assertNotNull(parent)
+        assertTrue(
+            parent.fileName.toString().startsWith('jchdir-jni-'),
+            "Parent directory ${parent} should start with 'jchdir-jni-'"
+        )
+        if (FileSystems.default.supportedFileAttributeViews().contains('posix')) {
+            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(parent)
+            assertEquals(
+                EnumSet.of(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.OWNER_EXECUTE
+                ),
+                perms,
+                "POSIX directory permissions on ${parent} should be rwx------"
             )
-        } finally {
-            ChangeDir.instance.changeDir(originalDir)
-            tempDir.toFile().deleteDir()
         }
-    }
-
-    private static Path readOsWorkingDirectory() {
-        boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')
-        Process p = (isWindows ? ['cmd', '/u', '/c', 'cd'] : ['pwd']).execute()
-        byte[] bytes = p.inputStream.readAllBytes()
-        int exitCode = p.waitFor()
-        if (exitCode != 0) {
-            throw new IllegalStateException("OS CWD probe exited with code ${exitCode}")
-        }
-        String raw = new String(bytes, isWindows ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_8)
-        Path.of(raw.replace('\uFEFF', '').trim()).toRealPath()
     }
 }

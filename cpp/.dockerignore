@@ -1,0 +1,10 @@
+.git
+.gradle
+**/build
+.idea
+*.pgp
+*.gpg
+*.asc
+temp
+tmp
+TODO.md

@@ -23,7 +23,7 @@ import java.util.Locale;
  */
 public final class OsUtil {
     private OsUtil() {
-        throw new IllegalAccessError("Utility class");
+        throw new AssertionError("Utility class");
     }
 
     /**

@@ -25,8 +25,11 @@ import java.lang.System.Logger.Level;
 import java.lang.reflect.Field;
 import java.lang.reflect.InaccessibleObjectException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -58,7 +61,8 @@ public final class ChangeDir {
     private final boolean asByteArray;
     private final Object pathObject;
     private final Field pathField;
-
+    private final Field windowsDefaultRootField;
+    private final Field windowsDriveDirCacheField;
 
     private ChangeDir(ChdirConfig config) {
         lock = new ReentrantLock(config.fairLock());
@@ -77,82 +81,146 @@ public final class ChangeDir {
             Field pathFs = currentUserDir.getClass().getDeclaredField("fs");
             pathFs.setAccessible(true);
 
-            if(OsUtil.isWindows()) {
+            if (OsUtil.isWindows()) {
                 pathObject = pathFs.get(currentUserDir);
                 pathField = pathObject.getClass().getDeclaredField("defaultDirectory");
                 pathField.setAccessible(true);
+                windowsDefaultRootField = pathObject.getClass().getDeclaredField("defaultRoot");
+                windowsDefaultRootField.setAccessible(true);
+                Field driveDirCacheField = null;
+                try {
+                    driveDirCacheField = fileObject.getClass().getDeclaredField("DRIVE_DIR_CACHE");
+                    driveDirCacheField.setAccessible(true);
+                } catch (NoSuchFieldException ignored) {
+                }
+                windowsDriveDirCacheField = driveDirCacheField;
                 asByteArray = false;
             } else {
                 pathObject = pathFs.get(currentUserDir);
                 Field[] declaredFields = pathObject.getClass().getDeclaredFields();
                 Field found = null;
-                for(int i=0; i<declaredFields.length && found == null; ++i) {
+                for (int i = 0; i < declaredFields.length && found == null; ++i) {
                     Field field = declaredFields[i];
-                    if(field.getName().equals("userDir")) {
-                        found =  field;
+                    if (field.getName().equals("userDir")) {
+                        found = field;
                         found.setAccessible(true);
                     }
                 }
-                if(found == null) {
-                    found = findDefultDirectoryField(pathObject.getClass().getSuperclass(), 2);
+                if (found == null) {
+                    found = findDefaultDirectoryField(pathObject.getClass().getSuperclass(), 2);
                     asByteArray = true;
                     enableUnixResolveAgainstDefaultDirectory(found.getDeclaringClass(), pathObject);
                 } else {
                     asByteArray = false;
                 }
                 pathField = found;
+                windowsDefaultRootField = null;
+                windowsDriveDirCacheField = null;
             }
         } catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException |
                  InaccessibleObjectException e) {
-            LOG.log(logLevel, "probably missing jvm params: --add-opens java.base/java.io=change.dir.jchdir.main --add-opens java.base/sun.nio.fs=change.dir.jchdir.main");
-            LOG.log(logLevel, "or: --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/sun.nio.fs=ALL-UNNAMED");
-            LOG.log(logLevel, "Can not get required fields to set", e);
+            LOG.log(Level.ERROR, "probably missing jvm params: --add-opens java.base/java.io=change.dir.jchdir.main --add-opens java.base/sun.nio.fs=change.dir.jchdir.main");
+            LOG.log(Level.ERROR, "or: --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/sun.nio.fs=ALL-UNNAMED");
+            LOG.log(Level.ERROR, "Can not get required fields to set", e);
             throw new IllegalStateException("Can not initialise", e);
         }
+    }
+
+    /**
+     * Checks whether a native OS-level directory change implementation is active.
+     *
+     * @return {@code true} if a native provider is active, {@code false} if only Java-level state is updated
+     */
+    public boolean hasNativeSupport() {
+        return nativeChangeDir.preference() > 0;
     }
 
     /**
      * Changes the current working directory to the one given directory. At first it turns the directory into an absolute path, if possible.
      * This method is thread-safe.
      * @param dir the new working directory
-     * @throws IllegalArgumentException in case the specified directory is not available, does not exisits, or not a directory
+     * @throws NullPointerException in case {@code dir} is {@code null}
+     * @throws IllegalArgumentException in case the specified directory is not available, does not exists, or not a directory
+     * @throws IllegalStateException in case a native provider is active and changing the OS working directory fails
      * @throws RuntimeException if can not change specified fields of underlying FileSystem abstraction
      */
     public void changeDir(String dir) {
+        Objects.requireNonNull(dir, "dir must not be null");
         lock.lock();
         try {
             String toSet = ensureAbsolutePathToValidFolder(dir);
-            this.dir = toSet;
-            System.setProperty("user.dir", toSet);
-            fileField.set(fileObject, toSet);
-            if(!asByteArray) {
-                pathField.set(pathObject, toSet);
-            } else {
-                pathField.set(pathObject, toSet.getBytes(StandardCharsets.UTF_8));
+            if (hasNativeSupport()) {
+                boolean nativeSuccess = nativeChangeDir.changeDir(toSet);
+                if (!nativeSuccess) {
+                    LOG.log(Level.WARNING, "Can not change native directory to: {0}", toSet);
+                    throw new IllegalStateException("Native chdir failed for directory: " + toSet);
+                }
             }
-            boolean nativeSuccess = nativeChangeDir.changeDir(toSet);
-            if(!nativeSuccess) {
-                LOG.log(logLevel, "Can not change native directory");
+            String previousDir = this.dir;
+            try {
+                applyJavaDirectory(toSet);
+            } catch (IllegalAccessException e) {
+                rollbackDirectory(previousDir, e);
+                throw new RuntimeException(e);
+            } catch (RuntimeException | Error e) {
+                rollbackDirectory(previousDir, e);
+                throw e;
             }
-        } catch (IllegalAccessException e) {
-            throw new RuntimeException(e);
         } finally {
             lock.unlock();
+        }
+    }
+
+    private void applyJavaDirectory(String target) throws IllegalAccessException {
+        this.dir = target;
+        System.setProperty("user.dir", target);
+        fileField.set(fileObject, target);
+        if (!asByteArray) {
+            pathField.set(pathObject, target);
+        } else {
+            pathField.set(pathObject, target.getBytes(StandardCharsets.UTF_8));
+        }
+        if (windowsDefaultRootField != null) {
+            Path root = Path.of(target).getRoot();
+            if (root != null) {
+                windowsDefaultRootField.set(pathObject, root.toString());
+            }
+        }
+        if (windowsDriveDirCacheField != null) {
+            Object cache = windowsDriveDirCacheField.get(null);
+            if (cache instanceof Object[]) {
+                Arrays.fill((Object[]) cache, null);
+            }
+        }
+    }
+
+    private void rollbackDirectory(String previousDir, Throwable cause) {
+        if (hasNativeSupport()) {
+            try {
+                nativeChangeDir.changeDir(previousDir);
+            } catch (Throwable suppressed) {
+                cause.addSuppressed(suppressed);
+            }
+        }
+        try {
+            applyJavaDirectory(previousDir);
+        } catch (Throwable suppressed) {
+            cause.addSuppressed(suppressed);
         }
     }
 
     private static String ensureAbsolutePathToValidFolder(String dir) {
         try {
             File absCanonFile = new File(dir).getCanonicalFile().getAbsoluteFile();
-            if(!absCanonFile.exists()) {
+            if (!absCanonFile.exists()) {
                 throw new IllegalArgumentException("You can not set current working directory to a non existing folder");
             }
-            if(!absCanonFile.isDirectory()) {
+            if (!absCanonFile.isDirectory()) {
                 throw new IllegalArgumentException("You can not set current working directory to a regular file");
             }
             return absCanonFile.getPath();
         } catch (IOException ioe) {
-            throw new IllegalArgumentException("Can not use path: "+dir, ioe);
+            throw new IllegalArgumentException("Can not use path: " + dir, ioe);
         }
     }
 
@@ -174,17 +242,17 @@ public final class ChangeDir {
         }
     }
 
-    private static Field findDefultDirectoryField(Class<?> clazz, int depthRemaining) {
-        if(clazz == null || depthRemaining <= 0) {
+    private static Field findDefaultDirectoryField(Class<?> clazz, int depthRemaining) {
+        if (clazz == null || depthRemaining <= 0) {
             throw new IllegalStateException("Not supported OS / File System.");
         }
-        for(Field field : clazz.getDeclaredFields()) {
-            if(field.getName().equals("defaultDirectory")) {
+        for (Field field : clazz.getDeclaredFields()) {
+            if (field.getName().equals("defaultDirectory")) {
                 field.setAccessible(true);
                 return field;
             }
         }
-        return findDefultDirectoryField(clazz.getSuperclass(), depthRemaining - 1);
+        return findDefaultDirectoryField(clazz.getSuperclass(), depthRemaining - 1);
     }
 
     /**
@@ -192,11 +260,14 @@ public final class ChangeDir {
      * This method is thread-safe.
      *
      * @param file the new working directory
-     * @throws IllegalArgumentException in case the specified directory is not available, does not exisits, or not a directory
+     * @throws NullPointerException in case {@code file} is {@code null}
+     * @throws IllegalArgumentException in case the specified directory is not available, does not exists, or not a directory
+     * @throws IllegalStateException in case a native provider is active and changing the OS working directory fails
      * @throws RuntimeException if can not change specified fields of underlying FileSystem abstraction
      */
     public void changeDir(File file) {
-        changeDir(file.getAbsolutePath());
+        Objects.requireNonNull(file, "file must not be null");
+        changeDir(file.getPath());
     }
 
     /**
@@ -204,11 +275,17 @@ public final class ChangeDir {
      * This method is thread-safe.
      *
      * @param path the new working directory
-     * @throws IllegalArgumentException in case the specified directory is not available, does not exisits, or not a directory
+     * @throws NullPointerException in case {@code path} is {@code null}
+     * @throws IllegalArgumentException in case {@code path} does not belong to the default {@code FileSystem}, or the specified directory is not available, does not exists, or not a directory
+     * @throws IllegalStateException in case a native provider is active and changing the OS working directory fails
      * @throws RuntimeException if can not change specified fields of underlying FileSystem abstraction
      */
     public void changeDir(Path path) {
-        changeDir(path.toAbsolutePath().toString());
+        Objects.requireNonNull(path, "path must not be null");
+        if (!FileSystems.getDefault().equals(path.getFileSystem())) {
+            throw new IllegalArgumentException("Path must belong to the default FileSystem");
+        }
+        changeDir(path.toString());
     }
 
     /**

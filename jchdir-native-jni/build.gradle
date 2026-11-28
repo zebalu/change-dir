@@ -14,22 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
  */
 
-plugins {
-    id 'java-library'
-    id 'groovy'
-}
-
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     implementation(project(":jchdir"))
-    testImplementation platform(libs.junit.bom)
-    testImplementation libs.junit.jupiter
-    testImplementation libs.groovy
-    testImplementation libs.groovy.test.junit6
-    testRuntimeOnly libs.junit.platform.launcher
 }
 
 // Use JDK 17 toolchain for JUnit 6 + Groovy 6 tests, while keeping published bytecode Java 11 compatible.
@@ -37,14 +23,9 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
     }
-    withJavadocJar()
-    withSourcesJar()
 }
 
 tasks.named('compileJava') {
     options.release = 11
-}
-
-tasks.named('test') {
-    useJUnitPlatform()
+    options.headerOutputDirectory = layout.buildDirectory.dir("generated/sources/headers/java/main")
 }

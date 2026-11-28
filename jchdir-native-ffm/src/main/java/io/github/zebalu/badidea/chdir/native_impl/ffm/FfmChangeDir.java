@@ -80,4 +80,17 @@ public class FfmChangeDir implements NativeChangeDir {
     public int preference() {
         return 22;
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isAvailable() {
+        try {
+            METHOD_HANDLE.get();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

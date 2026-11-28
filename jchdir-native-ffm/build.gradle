@@ -14,22 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
  */
 
-plugins {
-    id 'java-library'
-    id 'groovy'
-}
-
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     implementation(project(":jchdir"))
-    testImplementation platform(libs.junit.bom)
-    testImplementation libs.junit.jupiter
-    testImplementation libs.groovy
-    testImplementation libs.groovy.test.junit6
-    testRuntimeOnly libs.junit.platform.launcher
 }
 
 // Use LTS JDK 25 toolchain (available on all platforms including Windows ARM64),
@@ -38,14 +24,8 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)
     }
-    withJavadocJar()
-    withSourcesJar()
 }
 
 tasks.named('compileJava') {
     options.release = 22
-}
-
-tasks.named('test') {
-    useJUnitPlatform()
 }

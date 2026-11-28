@@ -16,7 +16,7 @@ limitations under the License.
 
 plugins {
     // Apply the foojay-resolver plugin to allow automatic download of JDKs
-    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
 rootProject.name = 'change-dir'
@@ -24,4 +24,5 @@ include('jchdir')
 include('jchdir-native-jna')
 include('jchdir-native-jni')
 include('jchdir-native-ffm')
+include('jchdir-test-support')
 

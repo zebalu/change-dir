@@ -44,15 +44,22 @@ When used on the classpath:
 --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/sun.nio.fs=ALL-UNNAMED
 ```
 
+On **Java 24+** (JEP 500, *Prepare to Make Final Mean Final*), mutating internal `final` fields via reflection may also require passing:
+- On the module path: `--enable-final-field-mutation=change.dir.jchdir.main`
+- On the classpath: `--enable-final-field-mutation=ALL-UNNAMED`
+
 ### Changing the OS-level process directory (native implementations)
 
-By itself, `jchdir` only updates Java's view of the working directory. To also change the underlying OS process working directory (e.g., for child processes or relative native library loading), add **one** of the native implementation modules to your dependencies — `ServiceLoader` will automatically pick the highest-preference implementation available:
+By itself, `jchdir` only updates Java's view of the working directory. To also change the underlying OS process working directory (e.g., for child processes or relative native library loading), add **one** of the native implementation modules to your dependencies — `ServiceLoader` will automatically check runtime availability via `NativeChangeDir.isAvailable()` and pick the highest-preference available implementation:
 
 | Artifact | Mechanism | Min Java | Preference | Notes |
 | --- | --- | --- | --- | --- |
 | `io.github.zebalu:jchdir-native-ffm:1.1.0` | Foreign Function & Memory API | Java 22 | `22` | Recommended on Java 22+ (add `--enable-native-access=change.dir.jchdir.native_impl.ffm` or `ALL-UNNAMED`) |
 | `io.github.zebalu:jchdir-native-jna:1.1.0` | JNA | Java 11 | `4` | No bundled native binaries needed |
 | `io.github.zebalu:jchdir-native-jni:1.1.0` | JNI | Java 11 | `1` | Bundles native libs for Windows, Linux (glibc/musl), and macOS (`x86_64` & `aarch64`) |
+
+- **Automatic fallback & inspection:** If a higher-preference provider cannot be used in the current JVM (for example, `jchdir-native-ffm` without `--enable-native-access` or running on an older JDK), `ServiceLoader` skips it and automatically falls back to the next available provider (e.g., JNA or JNI). Call `ChangeDir.getInstance().hasNativeSupport()` to check whether an OS-level provider is active.
+- **Atomic failure handling:** When a native provider is active and OS-level `chdir` fails, `changeDir(...)` throws an `IllegalStateException` and leaves Java's working directory (`user.dir`, `File`, `Path`) untouched.
 
 Windows Unicode paths are supported across all three native implementations via `_wchdir`.
 

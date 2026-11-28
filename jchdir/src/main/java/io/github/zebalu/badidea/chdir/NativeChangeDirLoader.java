@@ -18,25 +18,48 @@ package io.github.zebalu.badidea.chdir;
 
 import io.github.zebalu.badidea.chdir.util.LazyInit;
 
+import java.lang.System.Logger.Level;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.ServiceLoader;
 
 class NativeChangeDirLoader {
 
-    private static final LazyInit<ServiceLoader<NativeChangeDir>> LOADER = new LazyInit<>(()->ServiceLoader.load(NativeChangeDir.class));
+    private static final System.Logger LOG = System.getLogger(NativeChangeDirLoader.class.getName());
+    private static final LazyInit<ServiceLoader<NativeChangeDir>> LOADER = new LazyInit<>(() -> ServiceLoader.load(NativeChangeDir.class));
     private static final LazyInit<NativeChangeDir> INSTANCE = new LazyInit<>(NativeChangeDirLoader::loadGreatestPreference);
     private static final Comparator<NativeChangeDir> PREFERENCE_COMPARATOR = Comparator.comparingInt(NativeChangeDir::preference);
-
 
     static NativeChangeDir getInstance() {
         return INSTANCE.get();
     }
 
     private static NativeChangeDir loadGreatestPreference() {
-        return LOADER.get().stream()
-                .map(ServiceLoader.Provider::get)
-                .max(PREFERENCE_COMPARATOR)
-                .orElseGet(NoNativeChangeDir::new);
+        List<NativeChangeDir> candidates = new ArrayList<>();
+        try {
+            for (ServiceLoader.Provider<NativeChangeDir> provider : (Iterable<ServiceLoader.Provider<NativeChangeDir>>) LOADER.get().stream()::iterator) {
+                try {
+                    candidates.add(provider.get());
+                } catch (Throwable t) {
+                    LOG.log(Level.DEBUG, "Skipping native chdir provider due to instantiation failure", t);
+                }
+            }
+        } catch (Throwable t) {
+            LOG.log(Level.DEBUG, "Error iterating native chdir providers", t);
+        }
+        candidates.sort(PREFERENCE_COMPARATOR.reversed());
+        for (NativeChangeDir candidate : candidates) {
+            try {
+                if (candidate.isAvailable()) {
+                    return candidate;
+                }
+                LOG.log(Level.DEBUG, "Native chdir provider is not available: {0}", candidate.getClass().getName());
+            } catch (Throwable t) {
+                LOG.log(Level.DEBUG, "Skipping native chdir provider due to availability check failure: " + candidate.getClass().getName(), t);
+            }
+        }
+        return new NoNativeChangeDir();
     }
 
     private static class NoNativeChangeDir implements NativeChangeDir {
@@ -49,6 +72,11 @@ class NativeChangeDirLoader {
         @Override
         public int preference() {
             return 0;
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return false;
         }
     }
 }

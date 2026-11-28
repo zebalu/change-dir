@@ -15,7 +15,7 @@ limitations under the License.
  */
 
 plugins {
-    id("org.jreleaser") version "1.18.0" apply false
+    id("org.jreleaser") version "1.27.0" apply false
 }
 
 def descriptions = [
@@ -27,12 +27,38 @@ def descriptions = [
 
 subprojects { subProject ->
 
-    subProject.plugins.apply('maven-publish')
     subProject.plugins.apply('java-library')
+    subProject.plugins.apply('groovy')
+    subProject.repositories {
+        mavenCentral()
+    }
+    subProject.tasks.named('test') {
+        useJUnitPlatform()
+    }
+
+    if (subProject.name == 'jchdir-test-support') {
+        return
+    }
+
+    subProject.plugins.apply('maven-publish')
     subProject.plugins.apply('signing')
     subProject.plugins.apply('org.jreleaser')
     subProject.group = "io.github.zebalu"
     subProject.version = '1.1.0'
+
+    subProject.java {
+        withJavadocJar()
+        withSourcesJar()
+    }
+
+    subProject.dependencies {
+        testImplementation platform(rootProject.libs.junit.bom)
+        testImplementation rootProject.libs.junit.jupiter
+        testImplementation rootProject.libs.groovy
+        testImplementation rootProject.libs.groovy.test.junit6
+        testImplementation project(':jchdir-test-support')
+        testRuntimeOnly rootProject.libs.junit.platform.launcher
+    }
 
     subProject.publishing {
         publications {
@@ -84,17 +110,13 @@ subprojects { subProject ->
             sign publishing.publications
             useGpgCmd()
         }
-        // sign([publishing.publications.mavenJava])
-        // The key ID should be the long key ID or the email associated with the key
-        // signing.keyId = 'YOUR_GPG_KEY_ID'
-        // signing.secretKeyRingFile = file('/path/to/your/secring.gpg') // Only if you have a custom keyring location
     }
 
     subProject.jreleaser {
         signing {
             active = 'ALWAYS'
             armored = true
-            passphrase = subProject.properties.get("doGpg")
+            passphrase = System.getenv("JRELEASER_GPG_PASSPHRASE") ?: System.getenv("JCHDIR_GPG_PASSPHRASE")
             def publicKeyFile = new File(new File(System.getProperty("user.home")), ".gnupg/secret/public.pgp")
             def secretKeyFile = new File(new File(System.getProperty("user.home")), ".gnupg/secret/private.pgp")
             if (publicKeyFile.exists() && secretKeyFile.exists()) {
@@ -115,11 +137,9 @@ subprojects { subProject ->
                     }
                     artifact {
                         path = 'build/libs/' + project.name + '-' + project.version + '-sources.jar' // Path to sources JAR
-                        //classifier = 'sources'
                     }
                     artifact {
                         path = 'build/libs/' + project.name + '-' + project.version + '-javadoc.jar' // Path to Javadoc JAR
-                        //classifier = 'javadoc'
                     }
                 }
             }

@@ -28,7 +28,7 @@ public final class LazyInit<T> {
     private Supplier<T> supplier;
 
     /**
-     * Creates a lazy init instance with the provided supplier logic, that is only executed, if a variable is forst exexuted.
+     * Creates a lazy init instance with the provided supplier logic, that is only executed, if a variable is first executed.
      * After usage reference to {@link Supplier} is freed up.
      *
      * @param supplier the initialisation logic
@@ -55,7 +55,7 @@ public final class LazyInit<T> {
                 if (local == null) {
                     value = local = supplier.get();
                     if(local == null) {
-                        throw new IllegalStateException("Supplier has returned null, initialisation ahs failed");
+                        throw new IllegalStateException("Supplier has returned null, initialisation has failed");
                     }
                     supplier = null;
                 }
