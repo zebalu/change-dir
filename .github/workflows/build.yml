@@ -61,7 +61,9 @@ jobs:
 
       - name: Compile JNI shared library via Gradle
         working-directory: cpp
-        run: ./gradlew assemble -PnativeTarget=${{ matrix.target }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assemble -PnativeTarget=${{ matrix.target }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -71,8 +73,6 @@ jobs:
   build-native-linux-musl:
     name: Native Linux musl (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    container:
-      image: alpine:3.21
     strategy:
       fail-fast: false
       matrix:
@@ -84,14 +84,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install toolchain and JDK
-        run: apk add --no-cache gcc musl-dev openjdk21-jdk
-
-      - name: Compile JNI shared library (musl) via Gradle
-        working-directory: cpp
-        env:
-          JAVA_HOME: /usr/lib/jvm/java-21-openjdk
-        run: ./gradlew assemble -PnativeTarget=${{ matrix.target }}
+      - name: Compile JNI shared library (musl) in Alpine Docker via Gradle
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work/cpp alpine:3.21 sh -c "
+            apk add --no-cache gcc musl-dev openjdk21-jdk &&
+            chmod +x gradlew &&
+            JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew assemble -PnativeTarget=${{ matrix.target }}
+          "
 
       - uses: actions/upload-artifact@v4
         with:
@@ -112,6 +111,7 @@ jobs:
       - name: Compile JNI dylibs via Gradle (x86_64 & arm64)
         working-directory: cpp
         run: |
+          chmod +x gradlew
           ./gradlew assemble -PnativeTarget=macos-x86_64
           ./gradlew assemble -PnativeTarget=macos-aarch64
 
@@ -156,7 +156,9 @@ jobs:
           ls -laR
 
       - name: Build with Gradle
-        run: ./gradlew build
+        run: |
+          chmod +x gradlew
+          ./gradlew build
 
       - uses: actions/upload-artifact@v4
         with:
