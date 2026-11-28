@@ -9,13 +9,13 @@ Add the dependency in Maven:
 <dependency>
     <groupId>io.github.zebalu</groupId>
     <artifactId>jchdir</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
 or in Gradle:
 ```groovy
-implementation 'io.github.zebalu:jchdir:1.1.0'
+implementation 'io.github.zebalu:jchdir:1.2.0'
 ```
 
 Then you can call:
@@ -54,9 +54,9 @@ By itself, `jchdir` only updates Java's view of the working directory. To also c
 
 | Artifact | Mechanism | Min Java | Preference | Notes |
 | --- | --- | --- | --- | --- |
-| `io.github.zebalu:jchdir-native-ffm:1.1.0` | Foreign Function & Memory API | Java 22 | `22` | Recommended on Java 22+ (add `--enable-native-access=change.dir.jchdir.native_impl.ffm` or `ALL-UNNAMED`) |
-| `io.github.zebalu:jchdir-native-jna:1.1.0` | JNA | Java 11 | `4` | No bundled native binaries needed |
-| `io.github.zebalu:jchdir-native-jni:1.1.0` | JNI | Java 11 | `1` | Bundles native libs for Windows, Linux (glibc/musl), and macOS (`x86_64` & `aarch64`) |
+| `io.github.zebalu:jchdir-native-ffm:1.2.0` | Foreign Function & Memory API | Java 22 | `22` | Recommended on Java 22+ (add `--enable-native-access=change.dir.jchdir.native_impl.ffm` or `ALL-UNNAMED`) |
+| `io.github.zebalu:jchdir-native-jna:1.2.0` | JNA | Java 11 | `4` | No bundled native binaries needed |
+| `io.github.zebalu:jchdir-native-jni:1.2.0` | JNI | Java 11 | `1` | Bundles native libs for Windows, Linux (glibc/musl), and macOS (`x86_64` & `aarch64`) |
 
 - **Automatic fallback & inspection:** If a higher-preference provider cannot be used in the current JVM (for example, `jchdir-native-ffm` without `--enable-native-access` or running on an older JDK), `ServiceLoader` skips it and automatically falls back to the next available provider (e.g., JNA or JNI). Call `ChangeDir.getInstance().hasNativeSupport()` to check whether an OS-level provider is active.
 - **Atomic failure handling:** When a native provider is active and OS-level `chdir` fails, `changeDir(...)` throws an `IllegalStateException` and leaves Java's working directory (`user.dir`, `File`, `Path`) untouched.
