@@ -23,6 +23,7 @@ import io.github.zebalu.badidea.chdir.util.OsUtil;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 /**
  * Accessing platform dependent change directory functionality based on operating system.
@@ -32,16 +33,15 @@ import java.nio.charset.StandardCharsets;
 public class FfmChangeDir implements NativeChangeDir {
 
     private static final LazyInit<MethodHandle> METHOD_HANDLE = new LazyInit<>(() -> {
+        Linker linker = Linker.nativeLinker();
         boolean isWindows = OsUtil.isWindows();
         String name = isWindows ? "_wchdir" : "chdir";
-        SymbolLookup lookup;
-        if (isWindows) {
-            lookup = SymbolLookup.libraryLookup("msvcrt", Arena.global());
-        } else {
-            lookup = SymbolLookup.libraryLookup("c", Arena.global());
-        }
-        MemorySegment methodAddress = lookup.find(name).orElseThrow();
-        return Linker.nativeLinker().downcallHandle(methodAddress, FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        MemorySegment methodAddress = linker.defaultLookup().find(name)
+                .or(() -> isWindows
+                        ? SymbolLookup.libraryLookup("msvcrt", Arena.global()).find(name)
+                        : Optional.empty())
+                .orElseThrow(() -> new IllegalStateException("Cannot find native function: " + name));
+        return linker.downcallHandle(methodAddress, FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     });
 
     /**
