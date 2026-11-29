@@ -17,7 +17,7 @@ limitations under the License.
 // Use JDK 17 toolchain for JUnit 6 + Groovy 6 tests, while keeping published bytecode Java 11 compatible.
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(27)
     }
 }
 

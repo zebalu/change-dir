@@ -21,7 +21,9 @@ import io.github.zebalu.badidea.chdir.testsupport.AbstractNativeChangeDirSpec
 
 @ForkedJvm(jvmArgs = [
     '--add-opens', 'java.base/java.io=ALL-UNNAMED',
-    '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED'
+    '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED',
+    '--enable-native-access=ALL-UNNAMED',
+    '--enable-final-field-mutation=ALL-UNNAMED'
 ])
 class JnaChangeDirTest extends AbstractNativeChangeDirSpec {
 

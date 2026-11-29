@@ -32,7 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue
 
 @ForkedJvm(jvmArgs = [
     '--add-opens', 'java.base/java.io=ALL-UNNAMED',
-    '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED'
+    '--add-opens', 'java.base/sun.nio.fs=ALL-UNNAMED',
+    '--enable-native-access=ALL-UNNAMED',
+    '--enable-final-field-mutation=ALL-UNNAMED'
 ])
 class JniChangeDirTest extends AbstractNativeChangeDirSpec {
 

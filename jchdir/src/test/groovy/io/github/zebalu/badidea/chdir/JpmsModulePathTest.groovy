@@ -66,15 +66,19 @@ class JpmsModulePathTest {
             boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')
             Path javaBin = Path.of(System.getProperty('java.home'), 'bin', isWindows ? 'java.exe' : 'java')
 
-            Process process = new ProcessBuilder(
+            List<String> command = [
                 javaBin.toString(),
                 '--module-path', modulePath.toString(),
                 '--add-modules', 'change.dir.jchdir.main',
                 '--add-opens', 'java.base/java.io=change.dir.jchdir.main',
-                '--add-opens', 'java.base/sun.nio.fs=change.dir.jchdir.main',
-                probeSource.toString(),
-                targetDir.toString()
-            ).redirectErrorStream(true).start()
+                '--add-opens', 'java.base/sun.nio.fs=change.dir.jchdir.main'
+            ]
+            if (Runtime.version().feature() >= 26) {
+                command.add('--enable-final-field-mutation=change.dir.jchdir.main')
+            }
+            command.addAll([probeSource.toString(), targetDir.toString()])
+
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start()
 
             String output = new String(process.inputStream.readAllBytes(), StandardCharsets.UTF_8)
             int exitCode = process.waitFor()
