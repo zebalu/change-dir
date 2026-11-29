@@ -25,21 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup JDK 17 (Windows ARM64)
-        id: jdk17
+      - name: Setup JDK 27 (Windows ARM64)
+        id: jdk27
         if: matrix.os == 'windows-11-arm'
         uses: actions/setup-java@v4
         with:
           distribution: zulu
-          java-version: 17
-
-      - name: Setup JDK 25 (Windows ARM64)
-        id: jdk25
-        if: matrix.os == 'windows-11-arm'
-        uses: actions/setup-java@v4
-        with:
-          distribution: zulu
-          java-version: 25
+          java-version: 27
 
       - uses: actions/setup-java@v4
         with:
@@ -60,7 +52,7 @@ jobs:
       - name: Build and test with Gradle (Windows ARM64)
         if: matrix.os == 'windows-11-arm'
         shell: cmd
-        run: gradlew.bat build -Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths="${{ steps.jdk17.outputs.path }},${{ steps.jdk25.outputs.path }}"
+        run: gradlew.bat build -Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths="${{ steps.jdk27.outputs.path }}"
 
       - name: Upload test reports on failure
         if: failure()

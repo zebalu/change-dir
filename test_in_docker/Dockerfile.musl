@@ -1,16 +1,12 @@
-FROM bellsoft/liberica-openjdk-alpine:17 AS jdk17
-RUN cp -a "$JAVA_HOME" /opt/jdk
-
-FROM bellsoft/liberica-openjdk-alpine:25 AS jdk25
+FROM bellsoft/liberica-openjdk-alpine:27 AS jdk27
 RUN cp -a "$JAVA_HOME" /opt/jdk
 
 FROM bellsoft/liberica-openjdk-alpine:21
 
 RUN apk add --no-cache bash
 
-COPY --from=jdk17 /opt/jdk /opt/jdks/jdk-17
-COPY --from=jdk25 /opt/jdk /opt/jdks/jdk-25
+COPY --from=jdk27 /opt/jdk /opt/jdks/jdk-27
 
 WORKDIR /workspace
 
-CMD ["sh", "-c", "chmod +x gradlew && ./gradlew test --rerun-tasks --no-daemon -Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths=/opt/jdks/jdk-17,/opt/jdks/jdk-25"]
+CMD ["sh", "-c", "chmod +x gradlew && ./gradlew test --rerun-tasks --no-daemon -Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths=/opt/jdks/jdk-27"]
